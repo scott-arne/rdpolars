@@ -39,6 +39,17 @@ from rdpolars.exceptions import (  # noqa: E402
     UnsupportedFileFormat,
     UnsupportedOptionError,
 )
+from rdpolars.io import (  # noqa: E402
+    from_pandas,
+    read_molecule_csv,
+    read_parquet,
+    read_sdf,
+    read_smi,
+    scan_molecule_csv,
+    scan_parquet,
+    scan_sdf,
+    scan_smi,
+)
 from rdpolars.types import (  # noqa: E402
     DisplayType,
     FingerprintType,
@@ -65,4 +76,13 @@ __all__ = [
     "DisplayType",
     "MolDisplay",
     "FingerprintType",
+    "read_sdf",
+    "read_smi",
+    "read_molecule_csv",
+    "read_parquet",
+    "scan_sdf",
+    "scan_smi",
+    "scan_molecule_csv",
+    "scan_parquet",
+    "from_pandas",
 ]
