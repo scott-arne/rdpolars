@@ -202,6 +202,110 @@ class TestReadSMI:
             rdpl.read_smi(path, reader_options={"bogus": True})
 
 
+def _gzip_copy(source: Path, target: Path) -> Path:
+    with open(source, "rb") as src, gzip.open(target, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    return target
+
+
+class TestReaderFormatFromExtension:
+    """The extension picks the parser, as oemolistream does in oepolars."""
+
+    def test_read_sdf_reads_a_smiles_file(self):
+        df = rdpl.read_sdf(FIXTURES_DIR / "sample.smi")
+        assert df.columns == ["Molecule", "Title"]
+        assert df["Title"].to_list() == ["ethanol", "benzene", "acetic_acid"]
+        assert Chem.MolToSmiles(df["Molecule"][1]) == "c1ccccc1"
+
+    def test_read_sdf_reads_a_gzipped_smiles_file(self, tmp_path):
+        path = _gzip_copy(FIXTURES_DIR / "sample.smi", tmp_path / "s.smi.gz")
+        assert rdpl.read_sdf(path)["Title"].to_list() == ["ethanol", "benzene", "acetic_acid"]
+
+    def test_read_smi_reads_an_sd_file_without_sd_columns(self):
+        df = rdpl.read_smi(FIXTURES_DIR / "sample.sdf")
+        assert df.columns == ["Molecule", "Title"]
+        assert df["Title"].to_list() == ["ethanol", "benzene"]
+        assert df["Molecule"][0].GetProp("MW") == "46.07"
+
+    def test_read_smi_reads_a_gzipped_sd_file(self, tmp_path):
+        path = _gzip_copy(FIXTURES_DIR / "sample.sdf", tmp_path / "s.sdf.gz")
+        assert rdpl.read_smi(path)["Title"].to_list() == ["ethanol", "benzene"]
+
+    @pytest.mark.parametrize("suffix", [".sd", ".mol"])
+    def test_read_smi_reads_other_sd_extensions(self, tmp_path, suffix):
+        path = tmp_path / f"s{suffix}"
+        shutil.copyfile(FIXTURES_DIR / "sample.sdf", path)
+        assert rdpl.read_smi(path)["Title"].to_list() == ["ethanol", "benzene"]
+
+    @pytest.mark.parametrize("suffix", [".ism", ".can", ".smiles"])
+    def test_read_sdf_reads_other_smiles_extensions(self, tmp_path, suffix):
+        path = tmp_path / f"s{suffix}"
+        shutil.copyfile(FIXTURES_DIR / "sample.smi", path)
+        assert rdpl.read_sdf(path).height == 3
+
+    def test_cxsmiles_extension_enables_cxsmiles(self, tmp_path):
+        path = tmp_path / "s.cxsmiles"
+        path.write_text("CCO |$A;;$| the title\n")
+        df = rdpl.read_sdf(path)
+        assert df["Title"].to_list() == ["the title"]
+        assert df["Molecule"][0].GetAtomWithIdx(0).GetProp("atomLabel") == "A"
+
+    def test_sd_only_options_are_ignored_by_the_smiles_parser(self):
+        df = rdpl.read_sdf(FIXTURES_DIR / "sample.smi", usecols=["MW"], numeric_columns=["MW"])
+        assert df.columns == ["Molecule", "Title"]
+
+    def test_read_sdf_reader_options_go_to_the_smiles_parser(self, tmp_path):
+        path = tmp_path / "cx.smi"
+        path.write_text("CCO |$A;;$| the title\n")
+        df = rdpl.read_sdf(path, reader_options={"allowCXSMILES": True})
+        assert df["Title"].to_list() == ["the title"]
+
+    def test_read_sdf_unknown_smiles_option_raises_on_an_empty_file(self, tmp_path):
+        path = tmp_path / "empty.smi"
+        path.write_text("")
+        with pytest.raises(TypeError, match="bogus"):
+            rdpl.read_sdf(path, reader_options={"bogus": True})
+
+    def test_read_smi_reader_options_go_to_the_sd_supplier(self, tmp_path):
+        path = tmp_path / "h.sdf"
+        path.write_text(Chem.MolToMolBlock(Chem.AddHs(make_mol("CCO", "eth"))) + "$$$$\n")
+        assert rdpl.read_smi(path, reader_options={"removeHs": False, "strictParsing": False})[
+            "Molecule"][0].GetNumAtoms() == 9
+
+    @pytest.mark.parametrize("name", ["s.txt", "s.csv", "s.pdb", "s.mol2", "s.inchi", "s.oeb", "s"])
+    def test_read_sdf_keeps_sdf_for_other_extensions(self, tmp_path, name):
+        path = tmp_path / name
+        shutil.copyfile(FIXTURES_DIR / "sample.sdf", path)
+        assert rdpl.read_sdf(path)["MW"].to_list() == ["46.07", "78.11"]
+
+    @pytest.mark.parametrize("name", ["s.txt", "s.csv.gz", "s.pdb", "s.mol2", "s.rdkit", "s.oeb", "s"])
+    def test_read_smi_keeps_smiles_for_other_extensions(self, tmp_path, name):
+        path = tmp_path / name
+        if name.endswith(".gz"):
+            _gzip_copy(FIXTURES_DIR / "sample.smi", path)
+        else:
+            shutil.copyfile(FIXTURES_DIR / "sample.smi", path)
+        assert rdpl.read_smi(path)["Title"].to_list() == ["ethanol", "benzene", "acetic_acid"]
+
+
+class TestReaderColumnNames:
+    @pytest.mark.parametrize("reader, fixture", [(rdpl.read_sdf, "sample.sdf"), (rdpl.read_smi, "sample.smi")])
+    def test_equal_molecule_and_title_columns_raise(self, reader, fixture):
+        with pytest.raises(ValueError, match="molecule_column.*title_column"):
+            reader(FIXTURES_DIR / fixture, molecule_column="X", title_column="X")
+
+    @pytest.mark.parametrize("reader", [rdpl.read_sdf, rdpl.read_smi])
+    def test_equal_columns_raise_before_reading(self, reader, tmp_path):
+        with pytest.raises(ValueError, match="molecule_column.*title_column"):
+            reader(tmp_path / "missing.sdf", molecule_column="Title")
+
+    @pytest.mark.parametrize("reader, fixture", [(rdpl.read_sdf, "sample.sdf"), (rdpl.read_smi, "sample.smi")])
+    def test_equal_columns_without_titles_are_allowed(self, reader, fixture):
+        df = reader(FIXTURES_DIR / fixture, molecule_column="X", title_column="X", no_title=True)
+        assert df.columns[0] == "X"
+        assert df.schema["X"].ext_name() == "rdmolecule"
+
+
 class TestReadMoleculeCSV:
     def test_converts_smiles_column(self):
         df = rdpl.read_molecule_csv(FIXTURES_DIR / "sample.csv", smiles_column="smiles")

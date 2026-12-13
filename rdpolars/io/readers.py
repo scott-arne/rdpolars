@@ -10,10 +10,10 @@ import polars as pl
 from rdkit import Chem, rdBase
 
 from rdpolars._options import apply_options, require_none
-from rdpolars.exceptions import FileError
+from rdpolars.exceptions import FileError, UnsupportedFileFormat, UnsupportedOptionError
 from rdpolars.types import MoleculeType
 from rdpolars.types.molecule import MoleculeTypeInput, _clear_mol_title, _coerce_molecule, _normalize_molecule_type
-from rdpolars.util import bytes_to_mol, is_gz
+from rdpolars.util import bytes_to_mol, format_from_path, is_gz
 
 log = logging.getLogger("rdpolars")
 
@@ -75,17 +75,20 @@ def _read_sd_records(path: Path, reader_options: Mapping[str, Any] | None) -> It
             yield mol
 
 
-def _smiles_parser_params(reader_options: Mapping[str, Any] | None) -> Chem.SmilesParserParams:
+def _smiles_parser_params(
+    reader_options: Mapping[str, Any] | None, *, cxsmiles: bool = False
+) -> Chem.SmilesParserParams:
     """Build SMILES parser parameters that read a title, with *reader_options* applied.
 
     Built once per file, so an unknown option raises even when the file has no rows.
 
+    :param cxsmiles: Whether CXSMILES extensions are read before *reader_options* apply.
     :raises TypeError: If *reader_options* names an attribute ``SmilesParserParams`` lacks.
     """
     params = Chem.SmilesParserParams()
     # The RDKit stubs mistype the SmilesParserParams attributes as SmilesParserParams.
     params.parseName = True  # type: ignore[assignment]
-    params.allowCXSMILES = False  # type: ignore[assignment]
+    params.allowCXSMILES = cxsmiles  # type: ignore[assignment]
     apply_options(params, reader_options, parameter="reader_options")
     return params
 
@@ -93,6 +96,60 @@ def _smiles_parser_params(reader_options: Mapping[str, Any] | None) -> Chem.Smil
 def _parse_smiles(text: str, params: Chem.SmilesParserParams) -> Chem.Mol | None:
     with rdBase.BlockLogs():
         return Chem.MolFromSmiles(text, params)
+
+
+def _read_smiles_lines(path: Path, params: Chem.SmilesParserParams) -> Iterator[Chem.Mol]:
+    """Yield the molecules of a SMILES file; unreadable or non-UTF-8 lines are skipped with a warning."""
+    with _open_binary(path) as handle:
+        for line_number, raw in enumerate(handle, start=1):
+            try:
+                line = raw.decode("utf-8").strip()
+            except UnicodeDecodeError:
+                log.warning("Skipping line %d of %s: not UTF-8", line_number, path)
+                continue
+            if not line:
+                continue
+            mol = _parse_smiles(line, params)
+            if mol is None:
+                log.warning("Skipping unreadable SMILES on line %d of %s", line_number, path)
+                continue
+            yield mol
+
+
+_READER_FORMATS = frozenset({"sdf", "smiles", "cxsmiles"})
+
+
+def _reader_format(path: Path, default: str) -> str:
+    """Return the format named by *path*'s extension (``.gz`` allowed), as ``oemolistream`` chooses it.
+
+    Only ``sdf``, ``smiles`` and ``cxsmiles`` dispatch. An unrecognised extension, or one naming a
+    format these readers do not parse (``pdb``, ``mol2``, ``inchi``, ``rdkit``, OpenEye formats),
+    gives *default*.
+    """
+    try:
+        name = format_from_path(path).name
+    except (UnsupportedFileFormat, UnsupportedOptionError):
+        return default
+    return name if name in _READER_FORMATS else default
+
+
+def _read_molecules(path: Path, fmt: str, reader_options: Mapping[str, Any] | None) -> Iterator[Chem.Mol]:
+    """Return an iterator over the molecules of *path* read as *fmt*, with *reader_options* for that parser.
+
+    SMILES parser parameters are built here, before the first line is read, so an unknown option
+    raises even for an empty file.
+    """
+    if fmt == "sdf":
+        return _read_sd_records(path, reader_options)
+    return _read_smiles_lines(path, _smiles_parser_params(reader_options, cxsmiles=fmt == "cxsmiles"))
+
+
+def _check_column_names(molecule_column: str, title_column: str | None, *, no_title: bool) -> None:
+    """:raises ValueError: If the title column would replace the molecule column."""
+    if not no_title and title_column is not None and title_column == molecule_column:
+        raise ValueError(
+            f"molecule_column and title_column are both {molecule_column!r}; the titles would replace the molecules"
+        )
 
 
 def _collect_sd_data(
@@ -195,6 +252,13 @@ def read_sdf(
     in the column ``"<tag> (SD tag)"`` (or ``"<tag> (SD tag 2)"`` and so on when that name is taken)
     with a warning. *usecols* and *numeric_columns* name a renamed tag by its own name.
 
+    As oepolars's ``oemolistream`` does, the extension chooses the format: a SMILES extension
+    (``.smi``, ``.smiles``, ``.ism``, ``.can``, ``.cxsmiles``, each optionally ``.gz``) is read as in
+    :func:`read_smi`, with *reader_options* going to ``SmilesParserParams``. SMILES molecules carry
+    no SD data, so *sd_data*, *usecols* and *numeric_columns* then add no columns. Any other
+    extension, including ``.pdb`` and ``.mol2``, which RDKit has no multi-record reader for, is read
+    as SDF.
+
     :param filepath: Path to the SDF file.
     :param flavor: Must be ``None``; use *reader_options*.
     :param molecule_column: Name for the molecule column.
@@ -205,13 +269,16 @@ def read_sdf(
     :param molecule_type: Molecule class to produce.
     :param no_title: Do not read titles; there is no title column and ``_Name`` is cleared on the
         stored molecules.
-    :param reader_options: Keyword arguments for ``Chem.ForwardSDMolSupplier``.
+    :param reader_options: Keyword arguments for ``Chem.ForwardSDMolSupplier``, or
+        ``Chem.SmilesParserParams`` attributes for a SMILES file.
     :returns: DataFrame with the molecule column, titles and SD data.
     :raises FileError: If the file does not exist.
     :raises UnsupportedOptionError: If *flavor* is not ``None``.
+    :raises ValueError: If *molecule_column* equals *title_column* and titles are read.
     :raises KeyError: If *numeric_columns* names the molecule column.
     """
     require_none("flavor", flavor, instead="reader_options")
+    _check_column_names(molecule_column, title_column, no_title=no_title)
     path = _validate_path(filepath)
     usecols_set = set(usecols) if usecols is not None else None
     normalized_molecule_type = _normalize_molecule_type(molecule_type)
@@ -220,7 +287,7 @@ def read_sdf(
     titles: list[str] | None = None if no_title else []
     sd_data_dict: dict[str, list[str | None]] = {}
 
-    for mol in _read_sd_records(path, reader_options):
+    for mol in _read_molecules(path, _reader_format(path, "sdf"), reader_options):
         title = _molecule_title(mol)
         molecules.append(_store(mol, normalized_molecule_type, no_title=no_title))
         if titles is not None:
@@ -247,39 +314,35 @@ def read_smi(
     extensions enabled through *reader_options* are not taken as part of it. Lines RDKit cannot
     parse, or that are not UTF-8, are skipped with a warning.
 
+    As oepolars's ``oemolistream`` does, the extension chooses the format: ``.cxsmiles`` turns on
+    CXSMILES parsing (``allowCXSMILES``), and an SD extension (``.sdf``, ``.sd``, ``.mol``, each
+    optionally ``.gz``) is read as in :func:`read_sdf`, with *reader_options* going to
+    ``Chem.ForwardSDMolSupplier``. As in oepolars, the SD tags then stay on the molecules but do not
+    become columns. Any other extension, including ``.pdb`` and ``.mol2``, is read as SMILES.
+
     :param filepath: Path to the SMILES file.
     :param molecule_column: Name for the molecule column.
     :param title_column: Name for the title column, or None to skip.
     :param molecule_type: Molecule class to produce.
     :param no_title: Do not read titles; there is no title column and ``_Name`` is cleared.
-    :param reader_options: ``Chem.SmilesParserParams`` attributes.
+    :param reader_options: ``Chem.SmilesParserParams`` attributes, or keyword arguments for
+        ``Chem.ForwardSDMolSupplier`` for an SD file.
     :returns: DataFrame with the molecule column and optional titles.
     :raises FileError: If the file does not exist.
     :raises TypeError: If *reader_options* names an unknown parser attribute.
+    :raises ValueError: If *molecule_column* equals *title_column* and titles are read.
     """
+    _check_column_names(molecule_column, title_column, no_title=no_title)
     path = _validate_path(filepath)
     normalized_molecule_type = _normalize_molecule_type(molecule_type)
-    params = _smiles_parser_params(reader_options)
     molecules: list[Chem.Mol | None] = []
     titles: list[str] | None = None if no_title else []
 
-    with _open_binary(path) as handle:
-        for line_number, raw in enumerate(handle, start=1):
-            try:
-                line = raw.decode("utf-8").strip()
-            except UnicodeDecodeError:
-                log.warning("Skipping line %d of %s: not UTF-8", line_number, filepath)
-                continue
-            if not line:
-                continue
-            mol = _parse_smiles(line, params)
-            if mol is None:
-                log.warning("Skipping unreadable SMILES on line %d of %s", line_number, filepath)
-                continue
-            title = _molecule_title(mol)
-            molecules.append(_store(mol, normalized_molecule_type, no_title=no_title))
-            if titles is not None:
-                titles.append(title)
+    for mol in _read_molecules(path, _reader_format(path, "smiles"), reader_options):
+        title = _molecule_title(mol)
+        molecules.append(_store(mol, normalized_molecule_type, no_title=no_title))
+        if titles is not None:
+            titles.append(title)
 
     log.debug("Read %d molecules from %s", len(molecules), filepath)
     return _build_molecule_dataframe(molecules, titles, {}, molecule_column, title_column, None)
