@@ -1,0 +1,4 @@
+polars>=1.44.1
+rdkit>=2024.09.1
+numpy>=2.0.0
+tqdm
