@@ -26,7 +26,13 @@ from rdpolars.fingerprint import (
 )
 from rdpolars.types import DisplayType, FingerprintType, MoleculeType, QueryType
 from rdpolars.types.display import _copy_display
-from rdpolars.types.molecule import MoleculeTypeInput, _clear_mol_title, _coerce_molecule, _copy_molecule
+from rdpolars.types.molecule import (
+    MoleculeTypeInput,
+    _clear_mol_title,
+    _coerce_molecule,
+    _copy_molecule,
+    _normalize_molecule_type,
+)
 from rdpolars.types.query import QueryFormat, QueryFormatInput, _coerce_query, _copy_query, _normalize_query_format
 from rdpolars.util import FileFormat, get_format, parse_molecule
 
@@ -217,15 +223,17 @@ class SeriesChemNamespace:
         :param no_title: Clear ``_Name`` on the returned values.
         :param reader_options: Parser options (see :func:`rdpolars.util.parse_molecule`).
         :returns: MoleculeType Series; a MoleculeType input with no changes requested is returned as is.
-        :raises UnsupportedOptionError: For OpenEye format names or integer constants.
+        :raises UnsupportedOptionError: For OpenEye format names or integer constants, or OpenEye molecule types.
+        :raises ValueError: For unknown molecule type selectors.
         """
+        # Validated before any early return so the contract does not depend on the row contents. ``None`` stays
+        # ``None`` because it alone means "no change requested"; an explicit "default" still copies.
         fmt = get_format(molecule_format)
-        if isinstance(self._series.dtype, MoleculeType) and molecule_type is None and not no_title:
+        kind = None if molecule_type is None else _normalize_molecule_type(molecule_type)
+        if isinstance(self._series.dtype, MoleculeType) and kind is None and not no_title:
             return self._series
         molecules = [
-            _parse_molecule_value(
-                value, fmt=fmt, molecule_type=molecule_type, no_title=no_title, reader_options=reader_options
-            )
+            _parse_molecule_value(value, fmt=fmt, molecule_type=kind, no_title=no_title, reader_options=reader_options)
             for value in self._series.to_list()
         ]
         token = self.token if isinstance(self._series.dtype, MoleculeType) else None

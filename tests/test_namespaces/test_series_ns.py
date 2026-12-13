@@ -52,6 +52,33 @@ class TestAsMolecule:
         assert type(out[0]) is Chem.RWMol
 
 
+class TestAsMoleculeTypeValidation:
+    @staticmethod
+    def _series(kind):
+        if kind == "molecule":
+            return _mols("CCO")
+        if kind == "object":
+            return pl.Series("m", [make_mol("CCO")], dtype=pl.Object)
+        if kind == "null":
+            return pl.Series("n", [None, None], dtype=pl.String)
+        if kind == "null_molecule":
+            return _mols(None, None)
+        return pl.Series("e", [], dtype=pl.String)
+
+    @pytest.mark.parametrize("kind", ["molecule", "object", "null", "null_molecule", "empty"])
+    @pytest.mark.parametrize(
+        ("molecule_type", "error"),
+        [
+            ("oemol", UnsupportedOptionError),
+            ("bogus", ValueError),
+            (7, ValueError),
+        ],
+    )
+    def test_invalid_molecule_type_raises_for_every_series(self, kind, molecule_type, error):
+        with pytest.raises(error):
+            self._series(kind).chem.as_molecule(molecule_type=molecule_type)
+
+
 class TestAsQuery:
     def test_from_smarts(self):
         out = pl.Series("q", ["[#6]-[#8]", None]).chem.as_query()
