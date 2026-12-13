@@ -5,7 +5,7 @@ import stat
 import pytest
 from rdkit import Chem
 
-from rdpolars._writers import resolve_output_format, write_molecules
+from rdpolars._writers import atomic_path, resolve_output_format, write_molecules
 from rdpolars.exceptions import UnsupportedFileFormat
 from rdpolars.util import FileFormat
 from tests._util import make_mol
@@ -72,6 +72,11 @@ class TestWriteMolecules:
 
 
 class TestAtomicWrites:
+    def test_temp_directory_is_private_while_writing(self, tmp_path):
+        with atomic_path(tmp_path / "out.txt") as tmp:
+            assert stat.S_IMODE(tmp.parent.stat().st_mode) == 0o700
+            tmp.write_text("x")
+
     def test_failed_write_keeps_existing_file_and_leaves_no_temp_files(self, tmp_path):
         path = tmp_path / "out.sdf"
         path.write_text("old\n")

@@ -36,6 +36,11 @@ def _as_list(columns: str | Iterable[str]) -> list[str]:
     return [columns] if isinstance(columns, str) else list(columns)
 
 
+def _is_object_backed(dtype: pl.DataType) -> bool:
+    """Tell whether *dtype* is ``pl.Object`` or an extension type stored as ``pl.Object``."""
+    return dtype == pl.Object or (dtype.is_extension() and dtype.ext_storage() == pl.Object)
+
+
 class DataFrameChemNamespace:
     """RDKit chemistry operations on a Polars DataFrame, reached as ``df.chem.*``."""
 
@@ -276,10 +281,13 @@ class DataFrameChemNamespace:
 
         :param smiles_column: Name of the SMILES column; the molecule column's own name replaces it in place.
         :param smiles_flavor: Must be ``None``; use *smiles_options* (``MolToSmiles`` keywords).
-        :param drop_molecule: Leave the molecule column out of the file.
+        :param drop_molecule: Leave the molecule column out of the file. When ``False`` it is kept and written as
+            SMILES, like every other MoleculeType column in the frame.
         :param csv_kwargs: Passed to ``pl.DataFrame.write_csv``.
         :raises KeyError: If *molecule_column* does not exist.
-        :raises TypeError: If *molecule_column* is not MoleculeType, or for a bad SMILES option.
+        :raises TypeError: If *molecule_column* is not MoleculeType, for a bad SMILES option, or if a column that is
+            not MoleculeType is still Object-backed (another extension type or a plain ``pl.Object`` column), which
+            CSV cannot hold.
         :raises UnsupportedOptionError: If *smiles_flavor* is not ``None``.
         """
         require_none("smiles_flavor", smiles_flavor, instead="smiles_options")
@@ -292,6 +300,15 @@ class DataFrameChemNamespace:
         df_out = self._df.clone().with_columns(smiles.alias(smiles_column))
         if drop_molecule and smiles_column != molecule_column:
             df_out = df_out.drop(molecule_column)
+        # The CSV writer cannot hold Object-backed columns, so retained molecule columns go out as SMILES.
+        remaining = [c for c, dtype in df_out.schema.items() if isinstance(dtype, MoleculeType)]
+        if remaining:
+            df_out = df_out.with_columns(
+                SeriesChemNamespace(df_out[c]).to_smiles(smiles_options=smiles_options).alias(c) for c in remaining
+            )
+        unwritable = [c for c, dtype in df_out.schema.items() if _is_object_backed(dtype)]
+        if unwritable:
+            raise TypeError(f"CSV cannot hold Object-backed column(s) {unwritable}; drop or convert them first")
         with atomic_path(filepath) as tmp:
             df_out.write_csv(tmp, **csv_kwargs)
 

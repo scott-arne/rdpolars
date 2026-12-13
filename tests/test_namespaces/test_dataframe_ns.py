@@ -221,6 +221,31 @@ class TestWriteMoleculeCSV:
         _frame().chem.write_molecule_csv(path, molecule_column="Molecule", smiles_column="Molecule")
         assert pl.read_csv(path)["Molecule"].to_list() == ["CCO", "c1ccccc1", None]
 
+    def test_retained_molecule_column_is_written_as_smiles(self, tmp_path):
+        path = tmp_path / "keep.csv"
+        _frame().chem.write_molecule_csv(path, molecule_column="Molecule", drop_molecule=False)
+        back = pl.read_csv(path)
+        assert back.columns == ["Molecule", "MW", "smiles"]
+        assert back["Molecule"].to_list() == ["CCO", "c1ccccc1", None]
+        assert back["smiles"].to_list() == ["CCO", "c1ccccc1", None]
+
+    def test_other_molecule_columns_are_written_as_smiles(self, tmp_path):
+        path = tmp_path / "two.csv"
+        df = _frame().with_columns(pl.col("Molecule").alias("Other"))
+        df.chem.write_molecule_csv(path, molecule_column="Molecule")
+        back = pl.read_csv(path)
+        assert back.columns == ["MW", "Other", "smiles"]
+        assert back["Other"].to_list() == ["CCO", "c1ccccc1", None]
+
+    def test_other_object_column_raises_before_creating_anything(self, tmp_path):
+        path = tmp_path / "keep.csv"
+        path.write_text("old\n")
+        df = _frame().with_columns(pl.Series("Blob", [object(), object(), object()], dtype=pl.Object))
+        with pytest.raises(TypeError, match="Blob"):
+            df.chem.write_molecule_csv(path, molecule_column="Molecule")
+        assert path.read_text() == "old\n"
+        assert [p.name for p in tmp_path.iterdir()] == ["keep.csv"]
+
     def test_bad_smiles_option_on_empty_frame_creates_no_file(self, tmp_path):
         path = tmp_path / "x.csv"
         with pytest.raises(TypeError, match="smiles_options"):

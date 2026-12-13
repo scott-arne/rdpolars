@@ -61,8 +61,9 @@ def atomic_path(path: str | Path) -> Iterator[Path]:
     The temporary file has the destination's own name, in a new hidden directory next to it, so anything that reads
     the name (a gzip header, polars' extension check) sees the destination's. The caller creates the file, so it gets
     the mode of a direct write. On any error the temporary file and directory are removed and *path* is left as it
-    was (or absent). A symlink destination replaces the file it points to, and an existing file's permission bits are
-    kept; ownership and other hard links are not.
+    was (or absent). The directory is private (0700), whatever the umask, so other local users cannot read the data
+    while it is being written. A symlink destination replaces the file it points to, and an existing file's
+    permission bits are kept; ownership and other hard links are not.
 
     :param path: Destination path.
     :raises FileExistsError: If no unused temporary directory name is found.
@@ -71,7 +72,7 @@ def atomic_path(path: str | Path) -> Iterator[Path]:
     for _ in range(100):
         tmp_dir = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
         try:
-            tmp_dir.mkdir()
+            tmp_dir.mkdir(mode=0o700)
             break
         except FileExistsError:
             continue
