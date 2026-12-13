@@ -27,7 +27,7 @@ from rdpolars.fingerprint import (
 from rdpolars.types import DisplayType, FingerprintType, MoleculeType, QueryType
 from rdpolars.types.display import _copy_display
 from rdpolars.types.molecule import MoleculeTypeInput, _clear_mol_title, _coerce_molecule, _copy_molecule
-from rdpolars.types.query import QueryFormat, QueryFormatInput, _coerce_query, _copy_query
+from rdpolars.types.query import QueryFormat, QueryFormatInput, _coerce_query, _copy_query, _normalize_query_format
 from rdpolars.util import FileFormat, get_format, parse_molecule
 
 log = logging.getLogger("rdpolars")
@@ -235,7 +235,10 @@ class SeriesChemNamespace:
         """Convert this Series to query molecules.
 
         :raises UnsupportedOptionError: For ``SMIRKS``.
+        :raises ValueError: For unknown format selectors, including integer constants.
         """
+        # Validated before any early return so the contract does not depend on the row contents.
+        query_format = _normalize_query_format(query_format)
         if isinstance(self._series.dtype, QueryType) and not no_title:
             return self._series
 

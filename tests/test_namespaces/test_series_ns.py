@@ -7,7 +7,7 @@ from rdkit import Chem, DataStructs
 
 import rdpolars as rdpl
 from rdpolars import namespaces
-from rdpolars.exceptions import InvalidSMARTS
+from rdpolars.exceptions import InvalidSMARTS, UnsupportedOptionError
 from tests._util import FakeDisplay, make_mol
 
 
@@ -58,6 +58,31 @@ class TestAsQuery:
         assert out.dtype.ext_name() == "rdquery"
         assert make_mol("CCO").HasSubstructMatch(out[0])
         assert out.to_list()[1] is None
+
+
+class TestAsQueryFormatValidation:
+    @staticmethod
+    def _series(kind):
+        if kind == "query":
+            return pl.Series("q", [Chem.MolFromSmarts("[#6]")], dtype=rdpl.QueryType())
+        if kind == "mol":
+            return pl.Series("m", [make_mol("CCO")], dtype=pl.Object)
+        if kind == "null":
+            return pl.Series("n", [None, None], dtype=pl.String)
+        return pl.Series("e", [], dtype=pl.String)
+
+    @pytest.mark.parametrize("kind", ["query", "mol", "null", "empty"])
+    @pytest.mark.parametrize(
+        ("query_format", "error"),
+        [
+            ("smirks", UnsupportedOptionError),
+            ("bogus", ValueError),
+            (7, ValueError),
+        ],
+    )
+    def test_invalid_format_raises_for_every_series(self, kind, query_format, error):
+        with pytest.raises(error):
+            self._series(kind).chem.as_query(query_format)
 
 
 class TestIsValid:
