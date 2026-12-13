@@ -1,0 +1,30 @@
+"""Public hooks for packages that add methods to the shared ``chem`` namespaces (protocol v1)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from rdpolars import _chem_namespace
+
+
+def register_series_method(name: str, func: Callable[..., Any], *, overwrite: bool = False) -> None:
+    """Expose *func* as ``series.chem.<name>`` for every provider's Series.
+
+    :param name: Method name.
+    :param func: Function taking the accessor instance (``self._series`` is the Series).
+    :param overwrite: Replace an existing method instead of raising.
+    :raises ValueError: If *name* is registered already and *overwrite* is false.
+    """
+    _chem_namespace.register_series_method("polars", name, func, overwrite=overwrite)
+
+
+def register_dataframe_method(name: str, func: Callable[..., Any], *, overwrite: bool = False) -> None:
+    """Expose *func* as ``df.chem.<name>`` (``self._df`` is the DataFrame).
+
+    :param name: Method name.
+    :param func: Function taking the accessor instance.
+    :param overwrite: Replace an existing method instead of raising.
+    :raises ValueError: If *name* is registered already and *overwrite* is false.
+    """
+    _chem_namespace.register_dataframe_method("polars", name, func, overwrite=overwrite)

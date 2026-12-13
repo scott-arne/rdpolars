@@ -30,7 +30,8 @@ _handler.setFormatter(LevelSpecificFormatter())
 log.addHandler(_handler)
 log.setLevel(logging.INFO)
 
-from rdpolars import namespaces  # noqa: E402
+from rdpolars import extensions, namespaces  # noqa: E402
+from rdpolars._chem_namespace import chem_namespace_errors  # noqa: E402
 from rdpolars.exceptions import (  # noqa: E402
     FileError,
     InvalidMolecule,
@@ -87,4 +88,6 @@ __all__ = [
     "scan_parquet",
     "from_pandas",
     "namespaces",
+    "extensions",
+    "chem_namespace_errors",
 ]
