@@ -39,6 +39,15 @@ from rdpolars.exceptions import (  # noqa: E402
     UnsupportedFileFormat,
     UnsupportedOptionError,
 )
+from rdpolars.types import (  # noqa: E402
+    DisplayType,
+    FingerprintType,
+    MolDisplay,
+    MoleculeType,
+    MoleculeTypeKind,
+    QueryFormat,
+    QueryType,
+)
 
 __all__ = [
     "__version__",
@@ -49,4 +58,11 @@ __all__ = [
     "InvalidMolecule",
     "LazyOperationError",
     "UnsupportedOptionError",
+    "MoleculeType",
+    "MoleculeTypeKind",
+    "QueryType",
+    "QueryFormat",
+    "DisplayType",
+    "MolDisplay",
+    "FingerprintType",
 ]
