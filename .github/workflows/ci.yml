@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      # ruff and mypy are pinned to the series the code was cleaned against; their rule sets
+      # change between minor releases. OpenEye, oepolars and rdpandas are not installed: the
+      # tests that need them skip (pytest.importorskip, or skipif when oepolars is absent).
+      - run: pip install ".[dev]" "ruff~=0.17.7" "mypy~=2.4.1"
+      - run: ruff check rdpolars tests
+      - run: mypy rdpolars
+      - run: python -m pytest -q
+
+  floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # The declared minimum versions (requirements.txt, and pandas from the dev extra) on the
+      # oldest supported Python.
+      - run: pip install ".[dev]" "polars==1.44.1" "numpy==2.0.0" "rdkit==2024.9.1" "pandas==2.2.2"
+      - run: python -m pytest -q
