@@ -27,7 +27,7 @@ from .chem_namespace_target import MODULE_NAME
 CN = importlib.import_module(MODULE_NAME)
 
 #: SHA-256 of the canonical ``_chem_namespace.py``. Update it in all four packages when the module changes.
-EXPECTED_SHA256 = "7fc5fa874d0fc968b82b54f7a11178c8c25c693f2ae8cb3ab7c3213e073adf29"
+EXPECTED_SHA256 = "e678f6eac47d2ea2da2b8906029454b5e757a7de355c76df2b38cf47f759d7df"
 
 #: Dtypes (by ``str(dtype)``) that the stub providers own, per library and toolkit.
 OWNED = {"pandas": {"openeye": "Int64", "rdkit": "boolean"}, "polars": {"openeye": "Int16", "rdkit": "Int8"}}
@@ -414,6 +414,18 @@ class TestFrameDispatch:
                 call()
                 pytest.fail(f"{label} call did not raise")
 
+    def test_tuple_label_names_one_column(self, library: str, both: str) -> None:
+        if library != "pandas":
+            pytest.skip("pandas only (polars column names are strings)")
+        import pandas as pd
+
+        df = pd.concat([_series(library, "rdkit", "r"), _series(library, "plain", "p")], axis=1)
+        df.columns = pd.MultiIndex.from_tuples([("g", "mol"), ("g", "other")])
+        assert _chem(df, both).which(("g", "mol")) == ("rdkit", ("g", "mol"))
+        assert _chem(df, both).which(column=("g", "mol")) == ("rdkit", ("g", "mol"))
+        assert _chem(df, both).provider_for(("g", "mol")).toolkit == "rdkit"
+        assert _chem(df, both).pair([("g", "mol"), ("g", "other")]) == ("rdkit", [("g", "mol"), ("g", "other")])
+
     def test_lazyframe_dispatch(self, library: str, both: str) -> None:
         if library != "polars":
             pytest.skip("polars only")
@@ -646,6 +658,38 @@ class TestLegacyPackages:
     def test_upgraded_package_is_accepted(self, library: str, tmp_path: Path) -> None:
         out = self._run(library, tmp_path, upgraded=True, legacy_first=False)
         assert out == {"error": "none", "after registration": "1", "after import": "1"}
+
+
+class TestNamespacePackages:
+    """A directory named like a pre-v1 package but holding no ``__init__.py`` is not a release.
+
+    Such a directory is on ``sys.path`` when Python starts in the parent of a source checkout.
+    A unique package name stands in for the real one, which may be installed or imported here.
+    """
+
+    def test_plain_directory_is_ignored(self, library: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        name = f"cn_plain_{uuid.uuid4().hex[:10]}"
+        (tmp_path / name).mkdir()
+        monkeypatch.setitem(CN._LEGACY_PACKAGES, library, name)
+        monkeypatch.syspath_prepend(str(tmp_path))
+        try:
+            CN._check_legacy_package(library)
+            importlib.import_module(name)
+            assert getattr(sys.modules[name], "__file__", None) is None
+            CN._check_legacy_package(library)
+        finally:
+            sys.modules.pop(name, None)
+
+    def test_regular_package_without_the_module_is_still_rejected(
+        self, library: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        name = f"cn_legacy_{uuid.uuid4().hex[:10]}"
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "__init__.py").write_text("")
+        monkeypatch.setitem(CN._LEGACY_PACKAGES, library, name)
+        monkeypatch.syspath_prepend(str(tmp_path))
+        with pytest.raises(ImportError, match="protocol v1"):
+            CN._check_legacy_package(library)
 
 
 class TestModuleCopy:

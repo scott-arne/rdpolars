@@ -174,20 +174,24 @@ def _check_legacy_package(library: str) -> None:
     before it. :func:`_installed` catches the release when it was imported first; this check catches
     it before it is imported, so the outcome does not depend on import order. A release is pre-v1 when
     its package directory has no ``_chem_namespace.py``. Only the top-level name is looked up, which
-    does not import the package.
+    does not import the package. A namespace package is not a release: a plain directory of that name
+    on ``sys.path``, such as a source checkout's parent directory, is ignored.
 
     :raises ImportError: If a pre-v1 release is installed or imported.
     """
     name = _LEGACY_PACKAGES[library]
     module = sys.modules.get(name)
     if module is not None:
-        locations = getattr(module, "__path__", None)
+        # A namespace package has no __file__.
+        found = getattr(module, "__path__", None) if getattr(module, "__file__", None) is not None else None
     else:
         try:
             spec = importlib.util.find_spec(name)
         except (ImportError, ValueError):
             return
-        locations = None if spec is None else spec.submodule_search_locations
+        # A namespace package has no origin.
+        found = None if spec is None or spec.origin is None else spec.submodule_search_locations
+    locations = [path for path in found or () if os.path.isfile(os.path.join(path, "__init__.py"))]
     if not locations or any(os.path.isfile(os.path.join(path, "_chem_namespace.py")) for path in locations):
         return
     raise ImportError(
@@ -382,7 +386,7 @@ def _named_columns(
             continue
         if columns is None:
             columns = []
-        if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__"):
+        if isinstance(value, (str, bytes)) or not hasattr(value, "__iter__") or _is_label(disp, value):
             columns.append(value)
             continue
         if isinstance(value, Iterator):
@@ -390,6 +394,16 @@ def _named_columns(
             bound.arguments[param] = value
         columns.extend(value)
     return columns, bound.args[1:], bound.kwargs
+
+
+def _is_label(disp: _ChemDispatcher, value: Any) -> bool:
+    """Whether *value* as a whole is a column label, such as a tuple in a pandas MultiIndex."""
+    if not isinstance(value, Hashable):
+        return False
+    try:
+        return any(label == value for label, _dtype in _schema(disp))
+    except (TypeError, ValueError):
+        return False
 
 
 def _schema(disp: _ChemDispatcher) -> list[tuple[Any, Any]]:
