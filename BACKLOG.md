@@ -129,3 +129,9 @@ Source: cnotebook docs/hyperpowers/specs/2026-12-09-rdkit-engine-design.md, cnot
 There is no public-API Parquet round-trip test (df.chem.write_parquet then rdpl.read_parquet); add one.
 
 Source: cnotebook docs/hyperpowers/specs/2026-12-09-rdkit-engine-design.md, cnotebook docs/hyperpowers/plans/2026-12-09-rdkit-engine.md final review
+
+# 2026-12-13: apply_options docstring describes the old unknown-name check
+
+The `apply_options` docstring (rdpolars/_options.py:33-34) still says RDKit parameter objects raise `AttributeError` for unknown names. The function now rejects unknown names itself, because RDKit 2024.09 accepts new attributes silently; read-only attributes still surface through the `AttributeError` path. Reword the docstring to match.
+
+Source: cnotebook docs/hyperpowers/specs/2026-12-09-rdkit-engine-design.md, late-fix review of 2a9ae64
