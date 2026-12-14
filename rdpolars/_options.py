@@ -39,6 +39,10 @@ def apply_options(target: object, options: Mapping[str, Any] | None, *, paramete
     :raises TypeError: If a key is not an attribute of *target*.
     """
     for key, value in (options or {}).items():
+        # Some RDKit releases (2024.09) accept new attributes on parameter objects instead of
+        # raising, so an unknown name is caught here rather than left to setattr.
+        if not hasattr(target, key):
+            raise TypeError(f"{parameter} has no option {key!r} for {type(target).__name__}")
         try:
             setattr(target, key, value)
         except AttributeError as err:
