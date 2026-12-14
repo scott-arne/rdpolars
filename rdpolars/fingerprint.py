@@ -176,11 +176,15 @@ def from_hex_string(text: str) -> ExplicitBitVect:
     return DataStructs.CreateFromFPSText(text)
 
 
-def to_numpy_fp(fp: ExplicitBitVect | str | None) -> np.ndarray | None:
+def to_numpy_fp(fp: ExplicitBitVect | str | None, fp_info: None = None) -> np.ndarray | None:
     """Convert a fingerprint (or its FPS hex text) to a boolean array; bit *i* is element *i*.
 
+    :param fp: Fingerprint, FPS hex text, or None.
+    :param fp_info: OpenEye fingerprint information in oepolars; only None.
     :raises TypeError: For any other input type.
+    :raises UnsupportedOptionError: If *fp_info* is not None.
     """
+    require_none("fp_info", fp_info)
     if fp is None:
         return None
     if isinstance(fp, str):

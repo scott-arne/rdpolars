@@ -28,3 +28,36 @@ def test_chem_namespace_errors():
     chem_error, mixed_error = rdpl.chem_namespace_errors("polars")
     assert issubclass(mixed_error, chem_error)
     assert issubclass(mixed_error, TypeError)
+
+
+class TestProviderMethodGuard:
+    """As in oepolars, registering a name rdpolars defines needs overwrite=True."""
+
+    @staticmethod
+    def _unregister(kind, name):
+        from rdpolars import _chem_namespace
+
+        state = _chem_namespace._state("polars", "chem", create=False)
+        if state is not None:
+            state["methods"][kind].pop(name, None)
+
+    def test_series_method_without_overwrite_raises(self):
+        with pytest.raises(ValueError, match="already defines 'to_smiles'"):
+            extensions.register_series_method("to_smiles", lambda self: "stub")
+
+    def test_dataframe_method_without_overwrite_raises(self):
+        with pytest.raises(ValueError, match="already defines 'filter_valid'"):
+            extensions.register_dataframe_method("filter_valid", lambda self: "stub")
+
+    def test_overwrite_replaces_the_provider_method(self):
+        s = pl.Series("m", ["CCO"]).chem.as_molecule()
+        df = pl.DataFrame({"m": s})
+        try:
+            extensions.register_series_method("to_smiles", lambda self: "stub", overwrite=True)
+            extensions.register_dataframe_method("filter_valid", lambda self: "stub", overwrite=True)
+            assert s.chem.to_smiles() == "stub"
+            assert df.chem.filter_valid() == "stub"
+        finally:
+            self._unregister("series", "to_smiles")
+            self._unregister("dataframe", "filter_valid")
+        assert s.chem.to_smiles().to_list() == ["CCO"]

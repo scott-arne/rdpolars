@@ -96,6 +96,15 @@ class TestNumpyConversion:
         with pytest.raises(TypeError):
             fpm.to_numpy_fp(3)
 
+    def test_fp_info_accepts_only_none(self):
+        """fp_info keeps its oepolars name and position and accepts only its neutral value"""
+        from rdpolars.exceptions import UnsupportedOptionError
+
+        assert fpm.to_numpy_fp(_bits(8, [1]), None).nonzero()[0].tolist() == [1]
+        assert fpm.to_numpy_fp(_bits(8, [1]), fp_info=None).nonzero()[0].tolist() == [1]
+        with pytest.raises(UnsupportedOptionError, match="fp_info"):
+            fpm.to_numpy_fp(_bits(8, [1]), object())
+
     def test_iterable(self):
         out = fpm.iterable_to_numpy_fps([_bits(8, [1]), None])
         assert out[0].tolist() == [False, True] + [False] * 6
