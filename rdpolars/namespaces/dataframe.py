@@ -321,6 +321,9 @@ class DataFrameChemNamespace:
     ) -> None:
         """Write to Parquet with molecule columns stored as ``Mol.ToBinary()`` (all properties), atomically.
 
+        The file is not interchangeable with oepolars, which cannot read RDKit binary molecules. Parquet is the
+        supported way to save rdpolars columns: pickling a frame or ``write_ipc`` does not round-trip them.
+
         :param molecule_columns: Columns to serialize; ``None`` means every MoleculeType column.
         :param parquet_kwargs: Passed to ``pl.DataFrame.write_parquet``.
         :raises KeyError: If a named column does not exist.

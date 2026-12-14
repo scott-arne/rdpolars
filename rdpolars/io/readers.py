@@ -402,6 +402,9 @@ def read_parquet(
 ) -> pl.DataFrame:
     """Read a Parquet file written by ``df.chem.write_parquet()`` and rebuild molecule columns.
 
+    The files are not interchangeable with oepolars: molecules are RDKit binary, which oepolars cannot read, and
+    Parquet files written by oepolars cannot be read here.
+
     :param filepath: Path to the Parquet file.
     :param molecule_columns: Binary columns holding ``Mol.ToBinary()`` data. Required, because
         Binary columns that were molecules cannot be detected; pass ``[]`` to convert none.

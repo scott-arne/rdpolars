@@ -386,7 +386,10 @@ class SeriesChemNamespace:
         return None
 
     def to_hex_strings(self) -> pl.Series:
-        """RDKit FPS hex strings; missing fingerprints give ``""`` (as oepolars)."""
+        """RDKit FPS hex strings; missing fingerprints give ``""`` (as oepolars).
+
+        The strings are not interchangeable with OpenEye fingerprint hex from oepolars.
+        """
         self._require("to_hex_strings", FingerprintType)
         values = ["" if fp is None else to_hex_string(fp) for fp in self._series.to_list()]
         return pl.Series(self._series.name, values, dtype=pl.String)
