@@ -2,7 +2,7 @@
 
 import gzip
 import logging
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, cast
 
@@ -193,6 +193,17 @@ def _rename_colliding_tags(tags: Iterable[str], generated: set[str]) -> dict[str
     return renamed
 
 
+def _redundant_tag(values: Sequence[str | None], generated: Sequence[Any]) -> bool:
+    """Whether an SD tag adds nothing to the generated column of the same name.
+
+    :param values: The SD tag values, with None for a record without the tag.
+    :param generated: The generated column values.
+    :returns: True when every tag value is empty or the tag equals the generated column row by row.
+    """
+    tag = ["" if value is None else str(value) for value in values]
+    return all(value == "" for value in tag) or tag == ["" if value is None else str(value) for value in generated]
+
+
 def _build_molecule_dataframe(
     molecules: list[Chem.Mol | None],
     titles: list[str] | None,
@@ -200,10 +211,13 @@ def _build_molecule_dataframe(
     molecule_column: str,
     title_column: str | None,
     numeric_columns: Iterable[str] | None,
+    usecols: Iterable[str] | None = None,
 ) -> pl.DataFrame:
     """Build a frame from molecules, titles and SD data, casting *numeric_columns* to Float64.
 
-    SD tags that collide with the molecule or title column are renamed (see
+    An SD tag named like a generated column is dropped when it is empty or equals that column, unless
+    *usecols* or *numeric_columns* name it: those options follow a renamed tag, so dropping it would retarget
+    the generated column. Other SD tags that collide with the molecule or title column are renamed (see
     :func:`_rename_colliding_tags`); *numeric_columns* naming such a tag follows it to its new column.
 
     :raises KeyError: If *numeric_columns* names the molecule column.
@@ -211,6 +225,11 @@ def _build_molecule_dataframe(
     data: dict[str, pl.Series] = {molecule_column: pl.Series(molecules, dtype=MoleculeType())}
     if titles is not None and title_column is not None:
         data[title_column] = pl.Series(titles, dtype=pl.String)
+    named = set(usecols or ()) | set(numeric_columns or ())
+    sd_data_dict = {
+        tag: values for tag, values in sd_data_dict.items()
+        if tag in named or tag not in data or not _redundant_tag(values, data[tag].to_list())
+    }
     renamed = _rename_colliding_tags(sd_data_dict, set(data))
     for tag, values in sd_data_dict.items():
         data[renamed.get(tag, tag)] = pl.Series(values, dtype=pl.String)
@@ -250,7 +269,7 @@ def read_sdf(
     Records RDKit cannot parse, or whose title or SD data is not UTF-8, are skipped with a warning.
     The molecule and title columns take precedence over SD tags of the same name: such a tag is kept
     in the column ``"<tag> (SD tag)"`` (or ``"<tag> (SD tag 2)"`` and so on when that name is taken)
-    with a warning. *usecols* and *numeric_columns* name a renamed tag by its own name.
+    with a warning, unless it is empty or equal to the generated column, when it is dropped. *usecols* and *numeric_columns* name a renamed tag by its own name.
 
     As oepolars's ``oemolistream`` does, the extension chooses the format: a SMILES extension
     (``.smi``, ``.smiles``, ``.ism``, ``.can``, ``.cxsmiles``, each optionally ``.gz``) is read as in
@@ -296,7 +315,8 @@ def read_sdf(
             _collect_sd_data(mol, sd_data_dict, len(molecules), usecols_set)
 
     log.debug("Read %d molecules from %s", len(molecules), filepath)
-    return _build_molecule_dataframe(molecules, titles, sd_data_dict, molecule_column, title_column, numeric_columns)
+    return _build_molecule_dataframe(
+        molecules, titles, sd_data_dict, molecule_column, title_column, numeric_columns, usecols)
 
 
 def read_smi(

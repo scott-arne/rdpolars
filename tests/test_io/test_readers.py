@@ -116,6 +116,44 @@ class TestReadSDFTagCollisions:
         assert df["Title"].to_list() == ["eth"]
         assert df["Title (SD tag)"].to_list() == [1.5]
 
+    def test_empty_title_tag_is_dropped_without_a_warning(self, tmp_path, caplog):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="", other="1"))
+        with caplog.at_level("WARNING"):
+            df = rdpl.read_sdf(path)
+        assert "collides" not in caplog.text
+        assert df.columns == ["Molecule", "Title", "other"]
+
+    def test_title_tag_equal_to_the_title_is_dropped(self, tmp_path, caplog):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="first", other="1"))
+        with caplog.at_level("WARNING"):
+            df = rdpl.read_sdf(path)
+        assert "collides" not in caplog.text
+        assert df.columns == ["Molecule", "Title", "other"]
+
+    def test_title_tag_with_other_values_still_collides(self, tmp_path, caplog):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="x", other="1"))
+        with caplog.at_level("WARNING"):
+            df = rdpl.read_sdf(path)
+        assert "collides" in caplog.text
+        assert df["Title (SD tag)"].to_list() == ["x"]
+        assert df["Title"].to_list() == ["first"]
+
+    def test_a_redundant_tag_named_by_the_numeric_option_is_kept(self, tmp_path):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="", other="1"))
+        df = rdpl.read_sdf(path, numeric_columns=["Title"])
+        assert "Title (SD tag)" in df.columns
+        assert df["Title"].to_list() == ["first"]
+
+    def test_a_redundant_tag_named_by_usecols_is_kept(self, tmp_path):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="", other="1"))
+        df = rdpl.read_sdf(path, usecols=["Title"])
+        assert "Title (SD tag)" in df.columns
+
     @pytest.mark.parametrize("kwargs", [{"no_title": True}, {"title_column": None}])
     def test_without_a_title_column_the_title_tag_keeps_its_name(self, tmp_path, kwargs):
         path = tmp_path / "c.sdf"
