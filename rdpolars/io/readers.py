@@ -225,7 +225,8 @@ def _build_molecule_dataframe(
     data: dict[str, pl.Series] = {molecule_column: pl.Series(molecules, dtype=MoleculeType())}
     if titles is not None and title_column is not None:
         data[title_column] = pl.Series(titles, dtype=pl.String)
-    named = set(usecols or ()) | set(numeric_columns or ())
+    numeric_columns = list(numeric_columns or ())  # may be a one-shot iterable, used twice below
+    named = set(usecols or ()) | set(numeric_columns)
     sd_data_dict = {
         tag: values for tag, values in sd_data_dict.items()
         if tag in named or tag not in data or not _redundant_tag(values, data[tag].to_list())
@@ -233,7 +234,7 @@ def _build_molecule_dataframe(
     renamed = _rename_colliding_tags(sd_data_dict, set(data))
     for tag, values in sd_data_dict.items():
         data[renamed.get(tag, tag)] = pl.Series(values, dtype=pl.String)
-    numeric = [renamed.get(col, col) for col in numeric_columns or ()]
+    numeric = [renamed.get(col, col) for col in numeric_columns]
     if molecule_column in numeric:
         raise KeyError(f"Cannot make molecule column {molecule_column} numeric")
     df = pl.DataFrame(data)
@@ -269,7 +270,8 @@ def read_sdf(
     Records RDKit cannot parse, or whose title or SD data is not UTF-8, are skipped with a warning.
     The molecule and title columns take precedence over SD tags of the same name: such a tag is kept
     in the column ``"<tag> (SD tag)"`` (or ``"<tag> (SD tag 2)"`` and so on when that name is taken)
-    with a warning, unless it is empty or equal to the generated column, when it is dropped. *usecols* and *numeric_columns* name a renamed tag by its own name.
+    with a warning, unless it is empty or equal to the generated column, when it is dropped.
+    *usecols* and *numeric_columns* name a renamed tag by its own name.
 
     As oepolars's ``oemolistream`` does, the extension chooses the format: a SMILES extension
     (``.smi``, ``.smiles``, ``.ism``, ``.can``, ``.cxsmiles``, each optionally ``.gz``) is read as in
@@ -316,7 +318,7 @@ def read_sdf(
 
     log.debug("Read %d molecules from %s", len(molecules), filepath)
     return _build_molecule_dataframe(
-        molecules, titles, sd_data_dict, molecule_column, title_column, numeric_columns, usecols)
+        molecules, titles, sd_data_dict, molecule_column, title_column, numeric_columns, usecols_set)
 
 
 def read_smi(

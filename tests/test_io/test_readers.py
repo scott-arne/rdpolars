@@ -154,6 +154,19 @@ class TestReadSDFTagCollisions:
         df = rdpl.read_sdf(path, usecols=["Title"])
         assert "Title (SD tag)" in df.columns
 
+    def test_a_generator_for_numeric_columns_is_read_once(self, tmp_path):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "eth", x="1.5"))
+        df = rdpl.read_sdf(path, numeric_columns=(c for c in ["x"]))
+        assert df["x"].to_list() == [1.5]
+
+    def test_a_generator_for_usecols_keeps_a_redundant_named_tag(self, tmp_path):
+        path = tmp_path / "t.sdf"
+        path.write_text(_sd_record("CCO", "first", Title="", other="1"))
+        df = rdpl.read_sdf(path, usecols=(c for c in ["Title"]))
+        assert "Title (SD tag)" in df.columns
+        assert df["Title"].to_list() == ["first"]
+
     @pytest.mark.parametrize("kwargs", [{"no_title": True}, {"title_column": None}])
     def test_without_a_title_column_the_title_tag_keeps_its_name(self, tmp_path, kwargs):
         path = tmp_path / "c.sdf"
